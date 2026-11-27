@@ -1,0 +1,206 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Student Management System - Custom VPC, EC2, IAM Instance Profile, and S3 Backup Bucket
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Existing EC2 KeyPair name for SSH login
+  InstanceType:
+    Type: String
+    Default: t2.micro
+    AllowedValues: [t2.micro, t3.micro, t3.small]
+    Description: EC2 Instance Type
+  AllowedSSHCIDR:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Trusted public IP CIDR for SSH (e.g., YOUR_IP/32)
+  StudentIdentifier:
+    Type: String
+    Default: Shantanu-Gawai
+    Description: Student or team identifier for resource tags
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  SMSVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: SMS-VPC
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+  SMSInternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: SMS-IGW
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref SMSVPC
+      InternetGatewayId: !Ref SMSInternetGateway
+
+  SMSPublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref SMSVPC
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: SMS-Public-Subnet
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+  SMSPublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref SMSVPC
+      Tags:
+        - Key: Name
+          Value: SMS-Public-RT
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+  SMSPublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref SMSPublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref SMSInternetGateway
+
+  SubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SMSPublicSubnet
+      RouteTableId: !Ref SMSPublicRouteTable
+
+  SMSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP (80) from anywhere and SSH (22) from trusted CIDR
+      VpcId: !Ref SMSVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSSHCIDR
+      Tags:
+        - Key: Name
+          Value: SMS-SG
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+  SMSBackupBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "sms-backups-${AWS::AccountId}-${AWS::Region}"
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireBackupsAfter30Days
+            Status: Enabled
+            ExpirationInDays: 30
+      Tags:
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+  SMSEC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: LeastPrivilegeS3BackupPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt SMSBackupBucket.Arn
+                  - !Sub "${SMSBackupBucket.Arn}/*"
+
+  SMSInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref SMSEC2Role
+
+  SMSEC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      ImageId: !Ref LatestAmiId
+      IamInstanceProfile: !Ref SMSInstanceProfile
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: true
+          DeviceIndex: '0'
+          GroupSet:
+            - !Ref SMSSecurityGroup
+          SubnetId: !Ref SMSPublicSubnet
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf update -y
+          dnf install -y docker git
+          systemctl start docker
+          systemctl enable docker
+          usermod -aG docker ec2-user
+      Tags:
+        - Key: Name
+          Value: SMS-Web-Server
+        - Key: Project
+          Value: StudentManagementSystem
+        - Key: Owner
+          Value: !Ref StudentIdentifier
+
+Outputs:
+  ApplicationURL:
+    Description: Public URL to access Student Management System
+    Value: !Sub "http://${SMSEC2Instance.PublicIp}"
+  EC2PublicIP:
+    Description: Public IPv4 address of the EC2 instance
+    Value: !GetAtt SMSEC2Instance.PublicIp
+  S3BackupBucketName:
+    Description: S3 Bucket name for automated backups
+    Value: !Ref SMSBackupBucket
+  VPCId:
+    Description: Custom VPC ID
+    Value: !Ref SMSVPC
