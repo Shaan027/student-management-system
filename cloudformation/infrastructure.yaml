@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Simple VPC, EC2, IAM Role, and S3 Backup Bucket for Student Management System
+Description: VPC, EC2, IAM Role, and S3 Backup Bucket for Student Management System
 
 Parameters:
   KeyName:
@@ -7,7 +7,6 @@ Parameters:
     Description: Select your EC2 Key Pair
 
 Resources:
-  # 1. Custom VPC
   MyVPC:
     Type: AWS::EC2::VPC
     Properties:
@@ -18,7 +17,6 @@ Resources:
         - Key: Name
           Value: SMS-VPC
 
-  # 2. Internet Gateway
   MyIGW:
     Type: AWS::EC2::InternetGateway
     Properties:
@@ -32,7 +30,6 @@ Resources:
       VpcId: !Ref MyVPC
       InternetGatewayId: !Ref MyIGW
 
-  # 3. Public Subnet
   PublicSubnet:
     Type: AWS::EC2::Subnet
     Properties:
@@ -43,7 +40,6 @@ Resources:
         - Key: Name
           Value: SMS-Public-Subnet
 
-  # 4. Route Table
   PublicRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
@@ -66,7 +62,6 @@ Resources:
       SubnetId: !Ref PublicSubnet
       RouteTableId: !Ref PublicRouteTable
 
-  # 5. Security Group (Port 80 & Port 22)
   WebSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -85,7 +80,6 @@ Resources:
         - Key: Name
           Value: SMS-SG
 
-  # 6. S3 Backup Bucket (30-day auto cleanup)
   BackupBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -96,7 +90,6 @@ Resources:
             Status: Enabled
             ExpirationInDays: 30
 
-  # 7. IAM Role (EC2 -> S3 access)
   EC2S3Role:
     Type: AWS::IAM::Role
     Properties:
@@ -127,7 +120,6 @@ Resources:
       Roles:
         - !Ref EC2S3Role
 
-  # 8. EC2 Server (Amazon Linux 2023 - Mumbai ap-south-1)
   WebServerEC2:
     Type: AWS::EC2::Instance
     Properties:
