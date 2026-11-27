@@ -4,22 +4,7 @@ Description: Simple VPC, EC2, IAM Role, and S3 Backup Bucket for Student Managem
 Parameters:
   KeyName:
     Type: AWS::EC2::KeyPair::KeyName
-    Description: Select your EC2 Key Pair for SSH
-
-  InstanceType:
-    Type: String
-    Default: t2.micro
-    AllowedValues: [t2.micro, t3.micro]
-    Description: EC2 Instance Type
-
-  AllowedSSHCIDR:
-    Type: String
-    Default: 0.0.0.0/0
-    Description: Your Public IP CIDR for SSH (e.g., 1.2.3.4/32)
-
-  LatestAmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami/amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Select your EC2 Key Pair
 
 Resources:
   # 1. Custom VPC
@@ -33,7 +18,7 @@ Resources:
         - Key: Name
           Value: SMS-VPC
 
-  # 2. Internet Gateway & Attachment
+  # 2. Internet Gateway
   MyIGW:
     Type: AWS::EC2::InternetGateway
     Properties:
@@ -58,7 +43,7 @@ Resources:
         - Key: Name
           Value: SMS-Public-Subnet
 
-  # 4. Public Route Table & Default Route
+  # 4. Route Table
   PublicRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
@@ -81,11 +66,11 @@ Resources:
       SubnetId: !Ref PublicSubnet
       RouteTableId: !Ref PublicRouteTable
 
-  # 5. Security Group (HTTP 80 & SSH 22)
+  # 5. Security Group (Port 80 & Port 22)
   WebSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow HTTP and SSH traffic
+      GroupDescription: Allow HTTP and SSH
       VpcId: !Ref MyVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -95,12 +80,12 @@ Resources:
         - IpProtocol: tcp
           FromPort: 22
           ToPort: 22
-          CidrIp: !Ref AllowedSSHCIDR
+          CidrIp: 0.0.0.0/0
       Tags:
         - Key: Name
           Value: SMS-SG
 
-  # 6. S3 Backup Bucket (with 30-day lifecycle)
+  # 6. S3 Backup Bucket (30-day auto cleanup)
   BackupBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -111,7 +96,7 @@ Resources:
             Status: Enabled
             ExpirationInDays: 30
 
-  # 7. IAM Role for EC2 to Access S3
+  # 7. IAM Role (EC2 -> S3 access)
   EC2S3Role:
     Type: AWS::IAM::Role
     Properties:
@@ -142,13 +127,13 @@ Resources:
       Roles:
         - !Ref EC2S3Role
 
-  # 8. EC2 Web Server
+  # 8. EC2 Server (Amazon Linux 2023 - Mumbai ap-south-1)
   WebServerEC2:
     Type: AWS::EC2::Instance
     Properties:
-      InstanceType: !Ref InstanceType
+      InstanceType: t3.micro
       KeyName: !Ref KeyName
-      ImageId: !Ref LatestAmiId
+      ImageId: ami-0522ab6e1ddcc7055
       IamInstanceProfile: !Ref EC2InstanceProfile
       NetworkInterfaces:
         - AssociatePublicIpAddress: true
