@@ -72,7 +72,7 @@ Open `http://<EC2PublicIP>` in a browser to access the application.
     ./scripts/deploy.sh
     ./scripts/backup.sh <S3BackupBucketName>
 
-    ### Step 4: Testing & Verification
+### Step 4: Testing & Verification
 1. **Verify Container Status & Endpoint:**
    ```bash
    docker ps
