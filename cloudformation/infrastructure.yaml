@@ -1,13 +1,25 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: VPC, EC2, IAM Role, and S3 Backup Bucket for Student Management System
+Description: Student Management System - VPC, EC2 (Ubuntu + Docker + AWS CLI), IAM Role & S3 Bucket
 
 Parameters:
   KeyName:
     Type: AWS::EC2::KeyPair::KeyName
-    Description: Select your EC2 Key Pair
+    Description: Select your existing EC2 Key Pair
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+    Description: EC2 Instance Type
+  SSHLocation:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Trusted IP CIDR for SSH access (e.g., your-ip/32)
 
 Resources:
-  MyVPC:
+  SMSVPC:
     Type: AWS::EC2::VPC
     Properties:
       CidrBlock: 10.0.0.0/16
@@ -17,7 +29,7 @@ Resources:
         - Key: Name
           Value: SMS-VPC
 
-  MyIGW:
+  SMSIGW:
     Type: AWS::EC2::InternetGateway
     Properties:
       Tags:
@@ -27,13 +39,13 @@ Resources:
   AttachIGW:
     Type: AWS::EC2::VPCGatewayAttachment
     Properties:
-      VpcId: !Ref MyVPC
-      InternetGatewayId: !Ref MyIGW
+      VpcId: !Ref SMSVPC
+      InternetGatewayId: !Ref SMSIGW
 
   PublicSubnet:
     Type: AWS::EC2::Subnet
     Properties:
-      VpcId: !Ref MyVPC
+      VpcId: !Ref SMSVPC
       CidrBlock: 10.0.1.0/24
       MapPublicIpOnLaunch: true
       Tags:
@@ -43,7 +55,7 @@ Resources:
   PublicRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
-      VpcId: !Ref MyVPC
+      VpcId: !Ref SMSVPC
       Tags:
         - Key: Name
           Value: SMS-Public-RT
@@ -54,7 +66,7 @@ Resources:
     Properties:
       RouteTableId: !Ref PublicRouteTable
       DestinationCidrBlock: 0.0.0.0/0
-      GatewayId: !Ref MyIGW
+      GatewayId: !Ref SMSIGW
 
   SubnetRTAssociation:
     Type: AWS::EC2::SubnetRouteTableAssociation
@@ -65,8 +77,8 @@ Resources:
   WebSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow HTTP and SSH
-      VpcId: !Ref MyVPC
+      GroupDescription: Allow HTTP (80) and restricted SSH (22)
+      VpcId: !Ref SMSVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
@@ -75,7 +87,7 @@ Resources:
         - IpProtocol: tcp
           FromPort: 22
           ToPort: 22
-          CidrIp: 0.0.0.0/0
+          CidrIp: !Ref SSHLocation
       Tags:
         - Key: Name
           Value: SMS-SG
@@ -86,9 +98,12 @@ Resources:
       BucketName: !Sub "sms-backup-${AWS::AccountId}-${AWS::Region}"
       LifecycleConfiguration:
         Rules:
-          - Id: DeleteOldBackups
+          - Id: ExpireOldBackups
             Status: Enabled
             ExpirationInDays: 30
+      Tags:
+        - Key: Project
+          Value: StudentManagementSystem
 
   EC2S3Role:
     Type: AWS::IAM::Role
@@ -101,7 +116,7 @@ Resources:
               Service: ec2.amazonaws.com
             Action: sts:AssumeRole
       Policies:
-        - PolicyName: S3BackupAccess
+        - PolicyName: S3BackupLeastPrivilege
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
@@ -123,7 +138,7 @@ Resources:
   WebServerEC2:
     Type: AWS::EC2::Instance
     Properties:
-      InstanceType: t3.micro
+      InstanceType: !Ref InstanceType
       KeyName: !Ref KeyName
       ImageId: ami-0522ab6e1ddcc7055
       IamInstanceProfile: !Ref EC2InstanceProfile
@@ -134,26 +149,30 @@ Resources:
             - !Ref WebSecurityGroup
           SubnetId: !Ref PublicSubnet
       UserData:
-        Fn::Base64: !Sub |
+        Fn::Base64: |
           #!/bin/bash
-          dnf update -y
-          dnf install -y docker git
+          apt-get update -y
+          apt-get install -y docker.io git unzip curl
           systemctl start docker
           systemctl enable docker
-          usermod -aG docker ec2-user
+          usermod -aG docker ubuntu
+          curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+          unzip -q awscliv2.zip
+          ./aws/install
+          rm -rf aws awscliv2.zip
       Tags:
         - Key: Name
           Value: SMS-Web-Server
+        - Key: Project
+          Value: StudentManagementSystem
 
 Outputs:
   WebsiteURL:
-    Description: Open this URL in browser
+    Description: Application Public URL
     Value: !Sub "http://${WebServerEC2.PublicIp}"
-
   EC2PublicIP:
-    Description: Public IP of EC2 Instance
+    Description: Public IPv4 of EC2 Instance
     Value: !GetAtt WebServerEC2.PublicIp
-
   S3BucketName:
-    Description: S3 Bucket for Backups
+    Description: S3 Bucket Name for Backups
     Value: !Ref BackupBucket
