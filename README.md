@@ -71,3 +71,9 @@ Open `http://<EC2PublicIP>` in a browser to access the application.
     chmod +x scripts/*.sh
     ./scripts/deploy.sh
     ./scripts/backup.sh <S3BackupBucketName>
+
+    ### Step 4: Testing & Verification
+1. **Verify Container Status & Endpoint:**
+   ```bash
+   docker ps
+   curl -I http://localhost
